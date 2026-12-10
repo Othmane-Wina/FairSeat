@@ -1,0 +1,13 @@
+project_name       = "fairseat"
+environment        = "prod"
+aws_region         = "eu-west-1"
+availability_zones = ["eu-west-1a", "eu-west-1b"]
+
+db_instance_class          = "db.t4g.micro"
+db_allocated_storage       = 20
+db_backup_retention_period = 1
+db_multi_az                = false
+redis_node_type            = "cache.t4g.micro"
+use_msk                    = false
+image_tag                  = "latest"
+desired_count              = 1

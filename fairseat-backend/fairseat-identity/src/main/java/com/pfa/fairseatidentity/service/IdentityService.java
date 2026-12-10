@@ -97,4 +97,41 @@ public class IdentityService {
                 (Integer) response.get("expires_in")
         );
     }
+
+    // ÉTAPE 3 : Rafraîchir le token via Keycloak
+    public AuthTokenResponse refreshTokens(String refreshToken) {
+        RestTemplate rest = new RestTemplate();
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("grant_type", "refresh_token");
+        body.add("client_id", clientId);
+        body.add("client_secret", clientSecret);
+        body.add("refresh_token", refreshToken);
+
+        try {
+            Map response = rest.postForObject(
+                    keycloakTokenUri,
+                    new HttpEntity<>(body, headers),
+                    Map.class
+            );
+
+            if (response == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Keycloak returned no response during token refresh");
+            }
+
+            return new AuthTokenResponse(
+                    (String) response.get("access_token"),
+                    (String) response.get("refresh_token"),
+                    (Integer) response.get("expires_in")
+            );
+        } catch (Exception e) {
+            log.error("Failed to refresh token with Keycloak", e);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Invalid or expired refresh token. User must log in again.");
+        }
+    }
 }

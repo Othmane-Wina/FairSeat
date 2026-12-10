@@ -49,4 +49,13 @@ public class QueueController {
             ));
         }
     }
+
+    @PostMapping("/heartbeat")
+    public ResponseEntity<Void> receiveHeartbeat(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestParam Long gameId) {
+
+        queueService.registerHeartbeat(gameId, userId);
+        return ResponseEntity.ok().build();
+    }
 }

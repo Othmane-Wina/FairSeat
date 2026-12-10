@@ -1,6 +1,7 @@
 package com.pfa.fairseatidentity.controller;
 
 import com.pfa.fairseatidentity.dto.ConfirmOtpRequest;
+import com.pfa.fairseatidentity.dto.RefreshTokenRequest;
 import com.pfa.fairseatidentity.dto.VerifyPhoneRequest;
 import com.pfa.fairseatidentity.service.AuthTokenResponse;
 import com.pfa.fairseatidentity.service.IdentityService;
@@ -49,5 +50,13 @@ public class IdentityController {
                     .body(Map.of("error", "No OTP found for this phone"));
         }
         return ResponseEntity.ok(Map.of("otp", otp, "phone", phone));
+    }
+
+    // Route PUBLIQUE — permet au mobile de rafraîchir son JWT silencieusement
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthTokenResponse> refreshTokens(
+            @RequestBody RefreshTokenRequest req) {
+        AuthTokenResponse tokens = identityService.refreshTokens(req.refreshToken());
+        return ResponseEntity.ok(tokens);
     }
 }

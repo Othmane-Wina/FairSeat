@@ -70,4 +70,18 @@ public class QueueService {
 //        return TOKEN_KEY + gameId + "::" + userId;
         return "admission::" + gameId + "::" + userId;
     }
+
+    /**
+     * Registers a heartbeat to keep the user alive in the virtual queue.
+     * Uses a 30-second TTL. If the frontend pings every 15s, this key remains active.
+     */
+    public void registerHeartbeat(Long gameId, String userId) {
+        String heartbeatKey = "heartbeat::" + gameId + "::" + userId;
+
+        // java.time.Duration is used here
+        redisTemplate.opsForValue().set(heartbeatKey, "ACTIVE", java.time.Duration.ofSeconds(30));
+
+        // Using debug instead of info so it doesn't spam your production server logs every 15 seconds!
+        log.debug("💓 Heartbeat received: userId={} gameId={}", userId, gameId);
+    }
 }

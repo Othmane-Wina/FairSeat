@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 public record BookingRequestDTO(
-        String userId,
-        Long gameId,
-        List<String> seatNumbers // Allows a user to select multiple seats in one click (e.g., "ZONE_A_4", "ZONE_A_5")
+        @NotNull(message = "Game ID is required") Long gameId,
+        @NotEmpty(message = "At least one seat must be selected") List<String> seatNumbers,
+        @NotNull(message = "Idempotency key is required") String idempotencyKey
 ) {}

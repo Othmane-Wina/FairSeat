@@ -44,19 +44,27 @@ public class BookingService {
     private long leaseTimeSeconds;
 
     @Transactional
-    public BookingResponseDTO initiateBooking(BookingRequestDTO request) {
+    public BookingResponseDTO initiateBooking(String userId, BookingRequestDTO request) {
         // 1. High-Level Transaction Flow
         validateRequestGuardrails(request);
-        verifyQueueClearance(request.userId(), request.gameId());
+
+        // 💡 Use the new userId parameter directly instead of request.userId()
+        verifyQueueClearance(userId, request.gameId());
+
         double seatPrice = fetchDynamicSeatPrice(request.gameId());
 
         List<RLock> acquiredLocks = new ArrayList<>();
         try {
             acquiredLocks = acquireSeatLocks(request.gameId(), request.seatNumbers());
 
-            Booking savedBooking = saveBookingTransaction(request, seatPrice);
+            // 💡 Note: You will ALSO need to update this helper method's signature
+            // so it knows which user to attach to the Booking entity in the database!
+            Booking savedBooking = saveBookingTransaction(userId, request, seatPrice);
+
             publishBookingEvent(savedBooking); // Broadcast the event to the cluster
-            consumeQueueClearancePass(request.userId(), request.gameId());
+
+            // 💡 Use the new userId parameter here as well
+            consumeQueueClearancePass(userId, request.gameId());
 
             return bookingMapper.toResponseDTO(savedBooking);
 
@@ -151,12 +159,12 @@ public class BookingService {
         return acquiredLocks;
     }
 
-    private Booking saveBookingTransaction(BookingRequestDTO request, double seatPrice) {
+    private Booking saveBookingTransaction(String userId, BookingRequestDTO request, double seatPrice) {
         double totalAmount = request.seatNumbers().size() * seatPrice;
         LocalDateTime now = LocalDateTime.now();
 
         Booking booking = Booking.builder()
-                .userId(request.userId())
+                .userId(userId)
                 .gameId(request.gameId())
                 .totalAmount(totalAmount)
                 .status(BookingStatus.PENDING)
@@ -174,7 +182,9 @@ public class BookingService {
 
         booking.setItems(items);
         Booking savedBooking = bookingRepository.save(booking);
-        log.info("💾 Saved reservation sequence #{} safely into booking_db.", savedBooking.getId());
+
+        // Pro-tip: Log the userId here so you can trace exactly who bought what in your server logs!
+        log.info("💾 Saved reservation sequence #{} safely into booking_db for user {}.", savedBooking.getId(), userId);
 
         return savedBooking;
     }

@@ -22,6 +22,7 @@ public class SecurityConfig {
                     .pathMatchers(HttpMethod.GET, "/v1/games/**").permitAll()
                     .pathMatchers(HttpMethod.POST, "/v1/identity/verify").permitAll()
                     .pathMatchers(HttpMethod.POST, "/v1/identity/confirm-otp").permitAll()
+                    .pathMatchers(HttpMethod.POST, "/v1/identity/refresh").permitAll()
                     .pathMatchers("/actuator/**").permitAll()
                     .pathMatchers("/v1/identity/dev/**").permitAll()  // dev only
                     // Tout le reste nécessite un JWT valide
