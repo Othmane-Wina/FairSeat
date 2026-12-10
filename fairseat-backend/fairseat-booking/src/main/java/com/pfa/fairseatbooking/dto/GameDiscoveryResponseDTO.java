@@ -1,7 +1,6 @@
 package com.pfa.fairseatbooking.dto;
 
 import com.pfa.fairseatbooking.domain.GameStatus;
-
 import java.time.LocalDateTime;
 
 public record GameDiscoveryResponseDTO(

@@ -44,10 +44,13 @@ public class BookingService {
     private long leaseTimeSeconds;
 
     @Transactional
-    public BookingResponseDTO initiateBooking(BookingRequestDTO request) {
+    public BookingResponseDTO initiateBooking(String userId, BookingRequestDTO request) {
         // 1. High-Level Transaction Flow
-        validateRequestGuardrails(request);
-        verifyQueueClearance(request.userId(), request.gameId());
+        validateRequestGuardrails(userId, request);
+
+        // 💡 Use the new userId parameter directly instead of request.userId()
+        verifyQueueClearance(userId, request.gameId());
+
         double seatPrice = fetchDynamicSeatPrice(request.gameId());
 
         List<RLock> acquiredLocks = new ArrayList<>();
@@ -55,19 +58,11 @@ public class BookingService {
             // 1. Lock the seats
             acquiredLocks = acquireSeatLocks(request.gameId(), request.seatNumbers());
 
-            // 2. Save to DB FIRST to generate the Primary Key (Status defaults to PENDING)
-            Booking savedBooking = saveBookingTransaction(request, seatPrice);
+            Booking savedBooking = saveBookingTransaction(userId, request, seatPrice);
 
-            // 3. CHARGE THE CREDIT CARD using the real generated ID
-            processPayment(request, seatPrice, savedBooking.getId());
+            publishBookingEvent(savedBooking); // Broadcast the event to the cluster
 
-            // 4. If payment succeeds, update status to CONFIRMED
-            // (Because we are in a @Transactional method, Hibernate will automatically UPDATE the database!)
-            savedBooking.setStatus(BookingStatus.CONFIRMED);
-
-            // 5. Broadcast to Kafka and consume queue token
-            publishBookingEvent(savedBooking);
-            consumeQueueClearancePass(request.userId(), request.gameId());
+            consumeQueueClearancePass(userId, request.gameId());
 
             return bookingMapper.toResponseDTO(savedBooking);
 
@@ -75,6 +70,8 @@ public class BookingService {
             Thread.currentThread().interrupt();
             releaseAllLocks(acquiredLocks);
             throw new RuntimeException("Thread transaction lifecycle interrupted unexpectedly", e);
+        } finally {
+            releaseAllLocks(acquiredLocks);
         }
     }
 
@@ -82,7 +79,7 @@ public class BookingService {
     // PRIVATE HELPER METHODS (Implementation Details)
     // ─────────────────────────────────────────────────────────────────────────
 
-    private void validateRequestGuardrails(BookingRequestDTO request) {
+    private void validateRequestGuardrails(String userId, BookingRequestDTO request) {
         if (request.seatNumbers() == null || request.seatNumbers().isEmpty()) {
             throw new IllegalArgumentException("Booking must include at least one seat reservation selection.");
         }
@@ -96,7 +93,7 @@ public class BookingService {
 
         // 2. Global Account Guardrail (Across all previous orders)
         Long alreadyBookedSeats = bookingRepository.countBookedSeatsByUserAndGame(
-                request.userId(),
+                userId,
                 request.gameId(),
                 List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED)
         );
@@ -121,8 +118,8 @@ public class BookingService {
                     .uri(uriBuilder -> uriBuilder
                             .path("/status")
                             .queryParam("gameId", gameId)
-                            .queryParam("userId", userId)
                             .build())
+                    .header("X-User-Id", userId)
                     .retrieve()
                     .bodyToMono(Map.class)
                     .block();
@@ -181,12 +178,12 @@ public class BookingService {
         return acquiredLocks;
     }
 
-    private Booking saveBookingTransaction(BookingRequestDTO request, double seatPrice) {
+    private Booking saveBookingTransaction(String userId, BookingRequestDTO request, double seatPrice) {
         double totalAmount = request.seatNumbers().size() * seatPrice;
         LocalDateTime now = LocalDateTime.now();
 
         Booking booking = Booking.builder()
-                .userId(request.userId())
+                .userId(userId)
                 .gameId(request.gameId())
                 .totalAmount(totalAmount)
                 .status(BookingStatus.PENDING)
@@ -204,7 +201,9 @@ public class BookingService {
 
         booking.setItems(items);
         Booking savedBooking = bookingRepository.save(booking);
-        log.info("💾 Saved reservation sequence #{} safely into booking_db.", savedBooking.getId());
+
+        // Pro-tip: Log the userId here so you can trace exactly who bought what in your server logs!
+        log.info("💾 Saved reservation sequence #{} safely into booking_db for user {}.", savedBooking.getId(), userId);
 
         return savedBooking;
     }
@@ -229,8 +228,8 @@ public class BookingService {
                     .uri(uriBuilder -> uriBuilder
                             .path("/clearance/consume")
                             .queryParam("gameId", gameId)
-                            .queryParam("userId", userId)
                             .build())
+                    .header("X-User-Id", userId)
                     .retrieve()
                     .toBodilessEntity()
                     .block();
@@ -240,15 +239,15 @@ public class BookingService {
         }
     }
 
-    private void processPayment(BookingRequestDTO request, double seatPrice, Long bookingId) {
+    private void processPayment(String userId, BookingRequestDTO request, double seatPrice, Long bookingId) {
         log.info("[Thread: {}] Initiating Payment Gateway Handshake for User [{}]",
-                Thread.currentThread().getName(), request.userId());
+                Thread.currentThread().getName(), userId);
 
         double totalAmount = request.seatNumbers().size() * seatPrice;
 
         PaymentRequestDTO paymentRequest = new PaymentRequestDTO(
                 bookingId,
-                request.userId(),
+                userId,
                 totalAmount,
                 request.idempotencyKey()
         );

@@ -36,3 +36,19 @@ build/
 .env
 docker-infra/.env
 postgres_data/
+
+# Terraform local state and provider cache
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+
+# Frontend dependencies & Expo cache
+node_modules/
+.expo/
+dist/
+
+# JVM crash logs
+hs_err_pid*.log

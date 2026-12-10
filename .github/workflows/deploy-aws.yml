@@ -1,0 +1,113 @@
+name: Deploy FairSeat Backend to AWS ECS
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "fairseat-backend/**"
+      - ".github/workflows/deploy-aws.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "fairseat-backend/**"
+  workflow_dispatch:
+
+env:
+  AWS_REGION: eu-west-1
+  ECS_CLUSTER: fairseat-prod-cluster
+  ECR_PREFIX: fairseat-prod
+
+jobs:
+  build:
+    name: Build & Push Images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: fairseat-backend/**/pom.xml
+
+      - name: Build backend JARs
+        working-directory: fairseat-backend
+        run: |
+          chmod +x mvnw
+          ./mvnw clean package -DskipTests
+
+      - name: Configure AWS credentials
+        if: github.event_name != 'pull_request'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        if: github.event_name != 'pull_request'
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push all microservice images to ECR
+        if: github.event_name != 'pull_request'
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          SERVICES=(
+            fairseat-gateway
+            fairseat-identity
+            fairseat-discovery
+            fairseat-booking
+            fairseat-queue
+            fairseat-ticket
+            fairseat-marketplace
+          )
+
+          for svc in "${SERVICES[@]}"; do
+            IMAGE_URI="${ECR_REGISTRY}/${ECR_PREFIX}/${svc}:latest"
+            echo "=== Building & pushing ${svc} -> ${IMAGE_URI} ==="
+            docker build -t "${IMAGE_URI}" "./fairseat-backend/${svc}"
+            docker push "${IMAGE_URI}"
+          done
+
+  deploy:
+    name: Deploy to AWS ECS
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Trigger rolling ECS deployment for all microservices
+        run: |
+          SERVICES=(
+            fairseat-gateway
+            fairseat-identity
+            fairseat-discovery
+            fairseat-booking
+            fairseat-queue
+            fairseat-ticket
+            fairseat-marketplace
+          )
+
+          for svc in "${SERVICES[@]}"; do
+            echo "=== Deploying ${svc} to ${ECS_CLUSTER} ==="
+            aws ecs update-service \
+              --cluster "${ECS_CLUSTER}" \
+              --service "${svc}" \
+              --force-new-deployment \
+              --no-cli-pager
+          done
