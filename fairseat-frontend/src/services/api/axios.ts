@@ -1,10 +1,10 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { tokenStorage } from '../storage/tokenStorage';
 
-const HOST = '192.168.63.65';
+const HOST = 'fairseat-prod-alb-1616703821.eu-west-1.elb.amazonaws.com';
 
 // The API Gateway is the ONLY door we knock on now!
-const GATEWAY_PORT = 8090;
+const GATEWAY_PORT = 80;
 const TIMEOUT_MS = 15_000;
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {

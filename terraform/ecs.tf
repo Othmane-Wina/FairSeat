@@ -428,10 +428,16 @@ resource "aws_ecs_task_definition" "services" {
         ] : [],
         each.value.extra_env
       )
-      secrets = each.value.db != null ? [
-        { name = "SPRING_DATASOURCE_USERNAME", valueFrom = "${aws_secretsmanager_secret.db_credentials[each.key].arn}:username::" },
-        { name = "SPRING_DATASOURCE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db_credentials[each.key].arn}:password::" }
-      ] : []
+      secrets = concat(
+        each.value.db != null ? [
+          { name = "SPRING_DATASOURCE_USERNAME", valueFrom = "${aws_secretsmanager_secret.db_credentials[each.key].arn}:username::" },
+          { name = "SPRING_DATASOURCE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db_credentials[each.key].arn}:password::" }
+        ] : [],
+        each.key == "fairseat-identity" ? [
+          { name = "KEYCLOAK_ADMIN_USERNAME", valueFrom = "${aws_secretsmanager_secret.keycloak_admin.arn}:username::" },
+          { name = "KEYCLOAK_ADMIN_PASSWORD", valueFrom = "${aws_secretsmanager_secret.keycloak_admin.arn}:password::" }
+        ] : []
+      )
       logConfiguration = {
         logDriver = "awslogs"
         options = {

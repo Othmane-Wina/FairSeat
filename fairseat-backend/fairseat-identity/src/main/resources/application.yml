@@ -15,6 +15,8 @@ keycloak:
   client-id: gateway-client
   client-secret: ${KEYCLOAK_CLIENT_SECRET:your-secret-here}
   mock-password: fairseat-mock   # mot de passe fixe pour tous les users de démo
+  admin-username: ${KEYCLOAK_ADMIN_USERNAME:admin}
+  admin-password: ${KEYCLOAK_ADMIN_PASSWORD:}
 
 logging:
   level:
