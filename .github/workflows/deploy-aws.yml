@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - OTHMANE
     paths:
       - "fairseat-backend/**"
       - ".github/workflows/deploy-aws.yml"
